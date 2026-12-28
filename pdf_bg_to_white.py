@@ -896,7 +896,8 @@ def _find_profile_avatar_box(rgb_u8: np.ndarray) -> tuple[int, int, int, int] | 
     n, _labels, stats, _ = cv2.connectedComponentsWithStats(visual)
     candidates: list[tuple[float, int, int, int, int]] = []
     for x, y, bw, bh, area in stats[1:]:
-        if x >= int(0.15 * w):
+        # Profile avatars sit closer to the left edge than outgoing chat bubbles.
+        if x >= int(0.12 * w):
             continue
         fill = area / float(max(bw * bh, 1))
         ratio = bw / max(bh, 1)
