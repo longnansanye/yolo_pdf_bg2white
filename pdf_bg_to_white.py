@@ -1901,6 +1901,33 @@ def _convert_legacy_dark_chat_rgb(
     return np.clip(np.nan_to_num(out, nan=TARGET_BG[0]), 0, 255).astype(np.uint8)
 
 
+def _restore_status_app_icons(out: np.ndarray, rgb_u8: np.ndarray) -> None:
+    # ponytail: status app icons have no detector class; use compact color blobs
+    # until the model can provide dedicated status-icon boxes.
+    h, w = rgb_u8.shape[:2]
+    y1 = max(1, int(0.055 * h))
+    src = rgb_u8[:y1]
+    hsv = cv2.cvtColor(src, cv2.COLOR_RGB2HSV)
+    color = ((hsv[:, :, 1] > 45) & (hsv[:, :, 2] > 70)).astype(np.uint8) * 255
+    color[:, : int(0.25 * w)] = 0
+    color[:, int(0.76 * w) :] = 0
+    color = cv2.morphologyEx(color, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(color)
+    icons = np.zeros((y1, w), dtype=bool)
+    for i in range(1, count):
+        x, y, bw, bh, area = stats[i]
+        if not (0.018 * w <= bw <= 0.06 * w and 0.018 * w <= bh <= 0.06 * w):
+            continue
+        if not (0.75 <= bw / bh <= 1.25 and area >= 0.45 * bw * bh):
+            continue
+        icons[y : y + bh, x : x + bw] |= fill_holes(labels[y : y + bh, x : x + bw] == i)
+    if np.any(icons):
+        lum = 0.299 * src[:, :, 0] + 0.587 * src[:, :, 1] + 0.114 * src[:, :, 2]
+        fringe = cv2.dilate(icons.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+        icons |= fringe & ((lum > 35) | (src.max(2) - src.min(2) > 25))
+        out[:y1][icons] = src[icons]
+
+
 def _convert_chat_rgb(
     rgb_u8: np.ndarray,
     detections: list[Detection] | None = None,
@@ -1964,6 +1991,7 @@ def _convert_chat_rgb(
     # Restore outgoing bubbles, image messages, colored file icons and the
     # complete avatar tiles after all neutral-background operations finish.
     out[green | avatar | media] = rgb[green | avatar | media]
+    _restore_status_app_icons(out, rgb_u8)
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
